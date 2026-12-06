@@ -135,7 +135,7 @@ class CarData : Serializable {
     @JvmField
     var car_wifi_bars = 0
     @JvmField
-    var car_net_type = ""
+    var car_net_type = "modem"
     @JvmField
     var server_firmware = ""
     @JvmField
