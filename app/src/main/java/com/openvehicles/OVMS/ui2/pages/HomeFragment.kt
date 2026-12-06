@@ -1821,8 +1821,7 @@ class HomeFragment : BaseFragment(), OnResultCommandListener, HomeTabsAdapter.It
         val baseInfoBuilder = StringBuilder()
         if (carData?.car_odometer?.isNotEmpty() == true) baseInfoBuilder.append(carData.car_odometer)
 
-        val vid = carData?.sel_vehicleid
-        val activeNetType = netType ?: if (!vid.isNullOrBlank()) (appPrefs.getData("pref_net_type_$vid", "") ?: "") else ""
+        val activeNetType = netType ?: ""
         val netTypeLower = activeNetType.lowercase(Locale.ROOT)
         val gsmLock = carData?.car_gsmlock?.trim() ?: ""
         val mdmMode = carData?.car_mdm_mode?.trim() ?: ""
@@ -1874,62 +1873,6 @@ class HomeFragment : BaseFragment(), OnResultCommandListener, HomeTabsAdapter.It
     }
 
     private var netType: String? = null
-    private var lastGsmLock: String? = null
-    private var lastMdmMode: String? = null
-    private var lastNetTypeCheckTime: Long = 0L
-    private var isLoadingNetType = false
-
-    private fun loadNetType(force: Boolean = false) {
-        val vid = carData?.sel_vehicleid
-        if (isLoadingNetType || vid.isNullOrBlank()) return
-        if (!VehicleConfigHelper.isFirmwareSupported(carData))
-        {
-            appPrefs.saveData("pref_net_type_$vid", "modem")
-            return
-        }
-
-        val now = System.currentTimeMillis()
-        if (!force && netType != null && now - lastNetTypeCheckTime < 30_000L) {
-            return
-        }
-
-        isLoadingNetType = true
-        lastNetTypeCheckTime = now
-
-        val jsCmd = "8,net_type,JSON.print(OvmsMetrics.Value(\"m.net.type\"),false)"
-        sendCommand("", jsCmd, object : OnResultCommandListener {
-            override fun onResultCommand(
-                commandCode: Int,
-                returnCode: Int,
-                returnData: String,
-                result: Array<String>
-            ) {
-                isLoadingNetType = false
-                if (returnCode == 0 && returnData.isNotBlank()) {
-                    val jsonPayload = returnData.substringAfter("net_type,").trim().removePrefix(",")
-                    val rawNet = if (jsonPayload.startsWith("{")) {
-                        try {
-                            org.json.JSONObject(jsonPayload).optString("m.net.type", "")
-                        } catch (e: Exception) {
-                            ""
-                        }
-                    } else {
-                        jsonPayload.trim('"', ' ', '\r', '\n')
-                    }.uppercase(Locale.ROOT)
-
-                    if (rawNet.isNotEmpty() && rawNet != "NULL" && rawNet != "UNDEFINED") {
-                        val changed = netType != rawNet
-                        netType = rawNet
-                        appPrefs.saveData("pref_net_type_$vid", rawNet)
-                        if (changed) {
-                            initialiseBottomInfo(carData)
-                            gsmicon(carData)
-                        }
-                    }
-                }
-            }
-        })
-    }
 
     private fun updateQuickActions(carData: CarData?) {
         quickActionsAdapter.setCarData(carData)
@@ -1942,8 +1885,7 @@ class HomeFragment : BaseFragment(), OnResultCommandListener, HomeTabsAdapter.It
         if (appPrefs.getData("gsm_icon", "off") == "on") {
             gsmimg.visibility = VISIBLE
 
-            val vid = carData?.sel_vehicleid
-            val activeNetType = netType ?: if (!vid.isNullOrBlank()) (appPrefs.getData("pref_net_type_$vid", "") ?: "") else ""
+            val activeNetType = netType ?: ""
             val netTypeLower = activeNetType.lowercase(Locale.ROOT)
             val gsmLock = carData?.car_gsmlock?.trim() ?: ""
             val mdmMode = carData?.car_mdm_mode?.trim() ?: ""
@@ -1997,27 +1939,13 @@ class HomeFragment : BaseFragment(), OnResultCommandListener, HomeTabsAdapter.It
 
     override fun update(carData: CarData?) {
         Log.d(TAG, "update: lastupdated=" + carData?.car_lastupdated)
-        val carChanged = this.carData?.sel_vehicleid != carData?.sel_vehicleid
-        val gsmLockChanged = carData?.car_gsmlock != null && carData.car_gsmlock != lastGsmLock
-        val mdmModeChanged = carData?.car_mdm_mode != null && carData.car_mdm_mode != lastMdmMode
         this.carData = carData
-        lastGsmLock = carData?.car_gsmlock
-        lastMdmMode = carData?.car_mdm_mode
 
-        val vid = carData?.sel_vehicleid
         val nativeNetType = carData?.car_net_type?.trim()?.uppercase(Locale.ROOT)
         if (!nativeNetType.isNullOrEmpty()) {
             netType = nativeNetType
-            if (!vid.isNullOrBlank()) {
-                appPrefs.saveData("pref_net_type_$vid", nativeNetType)
-            }
         }
 
-        val shouldForceReload = carChanged || gsmLockChanged || mdmModeChanged
-        if (shouldForceReload && nativeNetType.isNullOrEmpty()) {
-            netType = null
-            isLoadingNetType = false
-        }
         setupVisualisation(carData)
         initialiseChargingCard(carData)
         initialiseQuickActions(carData)
@@ -2026,9 +1954,6 @@ class HomeFragment : BaseFragment(), OnResultCommandListener, HomeTabsAdapter.It
         initialiseCarDropDown()
         gsmicon(carData)
         gpsicon(carData)
-        if (nativeNetType.isNullOrEmpty()) {
-            loadNetType(force = shouldForceReload)
-        }
     }
 
     override fun onServiceLoggedIn(service: ApiService?, isLoggedIn: Boolean) {
