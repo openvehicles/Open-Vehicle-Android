@@ -1798,9 +1798,45 @@ class HomeFragment : BaseFragment(), OnResultCommandListener, HomeTabsAdapter.It
         val baseInfoBuilder = StringBuilder()
         if (carData?.car_odometer?.isNotEmpty() == true) baseInfoBuilder.append(carData.car_odometer)
 
-        if (carData?.car_gsmlock?.isNotEmpty() == true) {
+        val activeNetType = netType ?: ""
+        val netTypeLower = activeNetType.lowercase(Locale.ROOT)
+        val gsmLock = carData?.car_gsmlock?.trim() ?: ""
+        val mdmMode = carData?.car_mdm_mode?.trim() ?: ""
+
+        val isWifi = when {
+            netTypeLower == "wifi" || netTypeLower == "wlan" -> true
+            netTypeLower == "modem" || netTypeLower == "gsm" || netTypeLower == "lte" -> false
+            mdmMode.isNotBlank() -> false
+            gsmLock.contains("WIFI", ignoreCase = true) || gsmLock.contains("WLAN", ignoreCase = true) -> true
+            else -> false
+        }
+
+        val hasNetInfo = gsmLock.isNotBlank() || mdmMode.isNotBlank() || activeNetType.isNotBlank()
+        if (hasNetInfo) {
             if (baseInfoBuilder.isNotEmpty()) baseInfoBuilder.append("\n")
-            baseInfoBuilder.append("Network: ${carData.car_gsmlock} \nMode: ${carData.car_mdm_mode} ${carData.car_gsm_signal}")
+
+            val displayNetwork = when {
+                gsmLock.isNotBlank() -> gsmLock
+                activeNetType.isNotBlank() -> activeNetType
+                isWifi -> "WIFI"
+                else -> "Cellular"
+            }
+
+            val modeValue = when {
+                isWifi -> "WIFI"
+                mdmMode.isNotBlank() -> mdmMode
+                activeNetType.isNotBlank() && activeNetType != "MODEM" -> activeNetType
+                else -> ""
+            }
+
+            val signalStr = carData?.car_gsm_signal?.takeIf { it.isNotBlank() } ?: ""
+            val modeLine = if (signalStr.isNotEmpty()) "$modeValue $signalStr".trim() else modeValue
+
+            if (modeLine.isNotEmpty()) {
+                baseInfoBuilder.append("Network: $displayNetwork \nMode: $modeLine")
+            } else {
+                baseInfoBuilder.append("Network: $displayNetwork")
+            }
         }
 
         if (carData?.car_vin?.isNotEmpty() == true) {
@@ -1813,24 +1849,51 @@ class HomeFragment : BaseFragment(), OnResultCommandListener, HomeTabsAdapter.It
         applyFooterVisibility()
     }
 
+    private var netType: String? = null
+
     private fun updateQuickActions(carData: CarData?) {
         quickActionsAdapter.setCarData(carData)
         quickActionsAdapter.notifyDataSetChanged()
     }
 
     private fun gsmicon(carData: CarData?) {
-        // GSM Bar
+        // GSM / Wi-Fi Bar
         val gsmimg = findViewById(R.id.gsmView) as ImageView
         if (appPrefs.getData("gsm_icon", "off") == "on") {
             gsmimg.visibility = VISIBLE
-            val resId = getDrawableIdentifier(
-                requireContext(),
-                "signal_strength_" + (carData?.car_gsm_bars ?: 0)
-            )
-            if (resId > 0) {
-                gsmimg.setImageResource(resId)
+
+            val activeNetType = netType ?: ""
+            val netTypeLower = activeNetType.lowercase(Locale.ROOT)
+            val gsmLock = carData?.car_gsmlock?.trim() ?: ""
+            val mdmMode = carData?.car_mdm_mode?.trim() ?: ""
+
+            val isWifiActive = when {
+                netTypeLower == "wifi" || netTypeLower == "wlan" -> true
+                netTypeLower == "modem" || netTypeLower == "gsm" || netTypeLower == "lte" -> false
+                mdmMode.isNotBlank() -> false
+                gsmLock.contains("WIFI", ignoreCase = true) || gsmLock.contains("WLAN", ignoreCase = true) -> true
+                else -> false
+            }
+
+            if (isWifiActive) {
+                val wifiBars = if ((carData?.car_wifi_bars ?: 0) > 0) carData!!.car_wifi_bars else 5
+                val resId = getDrawableIdentifier(
+                    requireContext(),
+                    "wifi_signal_$wifiBars"
+                )
+                gsmimg.setImageResource(if (resId > 0) resId else R.drawable.wifi_signal_5)
+                gsmimg.alpha = 1.0f
             } else {
-                gsmimg.setImageResource(R.drawable.signal_strength_0)
+                val resId = getDrawableIdentifier(
+                    requireContext(),
+                    "signal_strength_" + (carData?.car_gsm_bars ?: 0)
+                )
+                if (resId > 0) {
+                    gsmimg.setImageResource(resId)
+                } else {
+                    gsmimg.setImageResource(R.drawable.signal_strength_0)
+                }
+                gsmimg.alpha = 1.0f
             }
             // Use static tint from resources to be safe
             gsmimg.imageTintList = ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.colorText))
@@ -1854,6 +1917,12 @@ class HomeFragment : BaseFragment(), OnResultCommandListener, HomeTabsAdapter.It
     override fun update(carData: CarData?) {
         Log.d(TAG, "update: lastupdated=" + carData?.car_lastupdated)
         this.carData = carData
+
+        val nativeNetType = carData?.car_net_type?.trim()?.uppercase(Locale.ROOT)
+        if (!nativeNetType.isNullOrEmpty()) {
+            netType = nativeNetType
+        }
+
         setupVisualisation(carData)
         initialiseChargingCard(carData)
         initialiseQuickActions(carData)
