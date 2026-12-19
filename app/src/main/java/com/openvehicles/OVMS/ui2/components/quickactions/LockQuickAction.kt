@@ -3,6 +3,7 @@ package com.openvehicles.OVMS.ui2.components.quickactions
 import android.app.AlertDialog
 import android.content.Context
 import android.content.DialogInterface
+import android.widget.Toast
 import com.openvehicles.OVMS.R
 import com.openvehicles.OVMS.api.ApiService
 import com.openvehicles.OVMS.entities.CarData
@@ -25,6 +26,11 @@ class LockQuickAction(apiServiceGetter: () -> ApiService?, context: Context? = n
     }
 
     override fun onAction() {
+        if (getCarData()?.car_type == "VWEG") {
+            // VW e-Golf: the button shows the lock state, but the module cannot lock / unlock
+            Toast.makeText(context ?: return, R.string.err_unsupported_operation, Toast.LENGTH_LONG).show()
+            return
+        }
         if (getCarData()?.car_type != "SQ") {
             val context = context
                 ?: return
