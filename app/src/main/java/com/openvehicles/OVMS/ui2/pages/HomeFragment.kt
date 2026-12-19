@@ -139,6 +139,7 @@ class HomeFragment : BaseFragment(), OnResultCommandListener, HomeTabsAdapter.It
     private val CAR_RENDER_TEST_MODE_CHG = false
 
     private var lastQuickActionConfig: String? = null
+    private var lastQuickActionCarType: String? = null
     private var socState = 0
     private var showEditAction = false
         set(value) {
@@ -1167,6 +1168,10 @@ class HomeFragment : BaseFragment(), OnResultCommandListener, HomeTabsAdapter.It
         // Amp limit and slider
         val ampLimit = findViewById(R.id.ampLimit) as TextView
         var chargeLimitActionTitle= R.string.lb_charger_confirm_amp_change
+        // VW e-Golf: the module only reports the limit after a climate / charge command, so until
+        // then it is unknown (0): show "–" and block changes instead of offering a slider default
+        val vwegLimit = Math.round(carData?.car_charge_currentlimit_raw ?: 0f)
+        val vwegLimitUnknown = carData?.car_type == "VWEG" && vwegLimit !in 2..32
 
         when (carData?.car_type) {
             "RT" -> {
@@ -1196,6 +1201,19 @@ class HomeFragment : BaseFragment(), OnResultCommandListener, HomeTabsAdapter.It
                 }
                 chargeLimitActionTitle = R.string.lb_charger_confirm_soc_change
             }
+            "VWEG" -> {
+                // VW e-Golf: the car accepts 2..32 A (at 1 A it keeps stopping and restarting the charge)
+                ampLimitSlider.valueFrom = 2f
+                ampLimitSlider.valueTo = 32f
+                ampLimitSlider.stepSize = 1f
+                if (vwegLimitUnknown) {
+                    ampLimit.text = "–"
+                    ampLimitSlider.setValues(2f)
+                } else {
+                    ampLimit.text = "${vwegLimit}A"
+                    ampLimitSlider.setValues(vwegLimit.toFloat())
+                }
+            }
             else -> {
                 ampLimit.text = carData?.car_charge_currentlimit
                 ampLimitSlider.valueFrom = 1.0f
@@ -1208,6 +1226,8 @@ class HomeFragment : BaseFragment(), OnResultCommandListener, HomeTabsAdapter.It
                     ampLimitSlider.values = listOf(1.0f)
             }
         }
+        // Set for every vehicle: the slider is reused when switching cars
+        ampLimitSlider.isEnabled = !vwegLimitUnknown
 
         val touchListener: RangeSlider.OnSliderTouchListener = object :
             RangeSlider.OnSliderTouchListener {
@@ -1394,7 +1414,10 @@ class HomeFragment : BaseFragment(), OnResultCommandListener, HomeTabsAdapter.It
 
 
     private fun initialiseQuickActions(carData: CarData?) {
-        if (lastQuickActionConfig == null || quickActionsAdapter.mData.isEmpty() || lastQuickActionConfig != carData?.sel_vehicleid) {
+        // Also reload when the car type changes: it is only known once the module has sent it
+        // after connecting (empty until then), and the defaults & filter depend on it
+        if (lastQuickActionConfig == null || quickActionsAdapter.mData.isEmpty() || lastQuickActionConfig != carData?.sel_vehicleid
+            || lastQuickActionCarType != carData?.car_type) {
             // TODO Load config from settings for selected vehicle
             var savedQuickActionConfig: Array<String> = Gson().fromJson(
                 appPrefs.getData("quick_actions_"+carData?.sel_vehicleid, "[]"),
@@ -1406,17 +1429,26 @@ class HomeFragment : BaseFragment(), OnResultCommandListener, HomeTabsAdapter.It
                 val defaultIdConfig: Array<String> = when (carData?.car_type) {
                     "RT" -> arrayOf("charging", "valet", "rt_profile_-1", "rt_profile_0", "rt_profile_1", "rt_profile_2")
                     "SQ" -> arrayOf("lock", "climate", "climateschedule", "wakeup", "ddt4all")
+                    "VWEG" -> arrayOf("lock", "climate", "charging", "climateschedule", "wakeup")
                     else -> arrayOf("lock", "charging", "valet", "wakeup", "hl_1", "hl_2", "hl_3")
                 }
-                Log.d(TAG, "initialiseQuickActions: init config for ${carData?.sel_vehicleid}: ${defaultIdConfig.contentDeepToString()}")
-                saveQuickActions(null, defaultIdConfig)
+                if (carData?.car_type.isNullOrEmpty()) {
+                    // Car type not known yet: show the generic default, but don't save it, so the
+                    // vehicle specific default gets saved once the type is known
+                    Log.d(TAG, "initialiseQuickActions: car type unknown, using unsaved default for ${carData?.sel_vehicleid}")
+                } else {
+                    Log.d(TAG, "initialiseQuickActions: init config for ${carData?.sel_vehicleid}: ${defaultIdConfig.contentDeepToString()}")
+                    saveQuickActions(null, defaultIdConfig)
+                }
                 savedQuickActionConfig = defaultIdConfig
             }
             lastQuickActionConfig = carData?.sel_vehicleid
+            lastQuickActionCarType = carData?.car_type
 
             quickActionsAdapter.mData.clear()
 
             for (action in savedQuickActionConfig) {
+                if (!isQuickActionSupported(action, carData?.car_type)) continue
                 getActionFromId(action) { getService() }?.let {
                     quickActionsAdapter.mData.add(it)
                 }
@@ -1424,6 +1456,18 @@ class HomeFragment : BaseFragment(), OnResultCommandListener, HomeTabsAdapter.It
             updateQuickActionEditorItems()
         }
         updateQuickActions(carData)
+    }
+
+    /**
+     * Quick actions the vehicle module cannot execute at all are left out of the bar & editor,
+     * including any in a config saved earlier (removed from the saved config on the next edit).
+     */
+    private fun isQuickActionSupported(id: String, carType: String?): Boolean {
+        return when (carType) {
+            // VW e-Golf: no valet mode or Homelink support in the module
+            "VWEG" -> id != ValetQuickAction.ACTION_ID && !id.startsWith("hl_")
+            else -> true
+        }
     }
 
     private fun getActionFromId(id: String, apiServiceGetter: () -> ApiService?): QuickAction? {
@@ -1475,7 +1519,8 @@ class HomeFragment : BaseFragment(), OnResultCommandListener, HomeTabsAdapter.It
     private fun updateQuickActionEditorItems() {
         quickActionsEditorAdapter.mData.clear()
         for (itm in getEditorQuickActions(requireContext())) {
-            if (quickActionsAdapter.mData.find { it.id == itm.id } == null && (!itm.id.startsWith("rt_") || carData?.car_type == "RT")) {
+            if (quickActionsAdapter.mData.find { it.id == itm.id } == null && (!itm.id.startsWith("rt_") || carData?.car_type == "RT")
+                && isQuickActionSupported(itm.id, carData?.car_type)) {
                 quickActionsEditorAdapter.mData.add(itm)
             }
         }

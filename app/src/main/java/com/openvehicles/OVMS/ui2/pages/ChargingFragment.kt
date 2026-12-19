@@ -399,22 +399,23 @@ class ChargingFragment : BaseFragment(), OnResultCommandListener {
             chargeModeCard.visibility = View.VISIBLE
         }
 
+        // VWEG: no charge alert (sufficient SOC / range, limit action) support in the module
         val socLimitCard = findViewById(R.id.socLimitCard) as MaterialCardView
-        if (carData?.car_type in listOf("SQ")) {
+        if (carData?.car_type in listOf("SQ", "VWEG")) {
             socLimitCard.visibility = View.GONE
         } else {
             socLimitCard.visibility = View.VISIBLE
         }
 
         val rangeLimitCard = findViewById(R.id.rangeLimitCard) as MaterialCardView
-        if (carData?.car_type in listOf("SQ")) {
+        if (carData?.car_type in listOf("SQ", "VWEG")) {
             rangeLimitCard.visibility = View.GONE
         } else {
             rangeLimitCard.visibility = View.VISIBLE
         }
 
         val actionBtnCard = findViewById(R.id.actionBtnCard) as MaterialCardView
-        if (carData?.car_type in listOf("SQ")) {
+        if (carData?.car_type in listOf("SQ", "VWEG")) {
             actionBtnCard.visibility = View.GONE
         } else {
             actionBtnCard.visibility = View.VISIBLE
@@ -426,6 +427,10 @@ class ChargingFragment : BaseFragment(), OnResultCommandListener {
         val ampLimitSlider = findViewById(R.id.ampSeekbar) as RangeSlider
         val ampLimit = findViewById(R.id.ampLimit2) as TextView
         var chargeLimitActionTitle= R.string.lb_charger_confirm_amp_change
+        // VW e-Golf: the module only reports the limit after a climate / charge command, so until
+        // then it is unknown (0): show "–" and block changes instead of offering a slider default
+        val vwegLimit = Math.round(carData?.car_charge_currentlimit_raw ?: 0f)
+        val vwegLimitUnknown = carData?.car_type == "VWEG" && vwegLimit !in 2..32
 
         when (carData?.car_type) {
             "RT" -> {
@@ -452,6 +457,19 @@ class ChargingFragment : BaseFragment(), OnResultCommandListener {
                 }
                 chargeLimitActionTitle = R.string.lb_charger_confirm_soc_change
             }
+            "VWEG" -> {
+                // VW e-Golf: the car accepts 2..32 A (at 1 A it keeps stopping and restarting the charge)
+                ampLimitSlider.valueFrom = 2f
+                ampLimitSlider.valueTo = 32f
+                ampLimitSlider.stepSize = 1f
+                if (vwegLimitUnknown) {
+                    ampLimit.text = "–"
+                    ampLimitSlider.setValues(2f)
+                } else {
+                    ampLimit.text = "${vwegLimit}A"
+                    ampLimitSlider.setValues(vwegLimit.toFloat())
+                }
+            }
             else -> {
                 ampLimit.text = carData?.car_charge_currentlimit
                 ampLimitSlider.valueFrom = 1.0f
@@ -466,6 +484,7 @@ class ChargingFragment : BaseFragment(), OnResultCommandListener {
         }
 
         ampLimitSlider.isEnabled = (carData?.car_chargeport_open != false || carData.car_charge_substate_i_raw != 0x07)
+                && !vwegLimitUnknown
 
 
         val touchListener: RangeSlider.OnSliderTouchListener = object :
@@ -553,7 +572,7 @@ class ChargingFragment : BaseFragment(), OnResultCommandListener {
         val modeSwitcher = findViewById(R.id.standard_modeswitch) as MaterialButtonToggleGroup
         val chargingInfo = findViewById(R.id.chargeModeNote) as TextView
         // deactivate mode switcher for listed cars
-        modeSwitcher.isEnabled = carData?.car_type !in listOf("RT", "VWUP", "SQ")
+        modeSwitcher.isEnabled = carData?.car_type !in listOf("RT", "VWUP", "SQ", "VWEG")
         modeSwitcher.clearOnButtonCheckedListeners()
         when (carData?.car_charge_mode_i_raw) {
             0 -> modeSwitcher.check(R.id.standardChargeMode)

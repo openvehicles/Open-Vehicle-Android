@@ -903,7 +903,7 @@ class CarData : Serializable {
                     car_gsm_dbm < -66 -> 4
                     else -> 5
                 }
-100
+
                 car_wifi_bars = when {
                     car_gsm_dbm < -90 -> 0
                     car_gsm_dbm < -80 -> 1

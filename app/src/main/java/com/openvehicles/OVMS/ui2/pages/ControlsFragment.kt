@@ -425,7 +425,7 @@ class ControlsFragment : BaseFragment(), OnResultCommandListener {
         val vehicleId = getLastSelectedCarId()
 
         // Disable TPMS for vehicles not supporting any:
-        if (carData?.car_type in listOf("RT", "EN", "NRJK")) {
+        if (carData?.car_type in listOf("RT", "EN", "NRJK", "VWEG")) {
             tpmsFAB.isEnabled = false
             tpmsFAB.visibility = View.INVISIBLE
             return
@@ -781,7 +781,8 @@ class ControlsFragment : BaseFragment(), OnResultCommandListener {
             sideActionsAdapter.mData += TwizyDriveMode1QuickAction({getService()}, context)
             sideActionsAdapter.mData += TwizyDriveMode2QuickAction({getService()}, context)
             sideActionsAdapter.mData += TwizyDriveMode3QuickAction({getService()}, context)
-        } else {
+        } else if (carData?.car_type != "VWEG") {
+            // (VW e-Golf: no Homelink support in the module)
             sideActionsAdapter.mData += Homelink1QuickAction({getService()}, context)
             sideActionsAdapter.mData += Homelink2QuickAction({getService()}, context)
             sideActionsAdapter.mData += Homelink3QuickAction({getService()}, context)
@@ -794,7 +795,7 @@ class ControlsFragment : BaseFragment(), OnResultCommandListener {
         centerActionsAdapter.setCarData(carData)
         val context = requireContext()
         centerActionsAdapter.mData += LockQuickAction({getService()}, context)
-        if (carData?.car_type != "SQ") centerActionsAdapter.mData += ValetQuickAction({getService()}, context)
+        if (carData?.car_type !in listOf("SQ", "VWEG")) centerActionsAdapter.mData += ValetQuickAction({getService()}, context)
         centerActionsAdapter.mData += WakeupQuickAction({getService()}, context)
         if (carData?.car_type != "SQ") centerActionsAdapter.mData += ChargingQuickAction({getService()}, context)
         if (carData?.car_type in listOf("SQ")) {

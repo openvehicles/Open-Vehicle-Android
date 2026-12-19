@@ -166,7 +166,7 @@ class ClimateFragment : BaseFragment(), OnResultCommandListener {
         climateActionsAdapter.mData.clear()
         climateActionsAdapter.setCarData(carData)
         climateActionsAdapter.mData += ClimateQuickAction({getService()})
-        if (carData?.car_type in listOf("NL","SE","SQ","VWUP","VWUP.T26","RZ","RZ2")
+        if (carData?.car_type in listOf("NL","SE","SQ","VWUP","VWUP.T26","RZ","RZ2","VWEG")
             || carData?.car_type.orEmpty().startsWith("VA")
             || carData?.car_type.orEmpty().startsWith("VB")
             || carData?.car_type.orEmpty().startsWith("OAE"))
